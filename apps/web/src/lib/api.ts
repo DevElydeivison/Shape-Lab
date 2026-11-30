@@ -6,3 +6,11 @@ export async function api<T>(path:string,options:RequestInit={}):Promise<T>{
  return res.status===204?undefined as T:res.json() as Promise<T>;
 }
 export const authApi={me:()=>api<{user:ApiUser}>('/users/me'),register:(name:string,email:string,password:string)=>api<{user:ApiUser}>('/auth/register',{method:'POST',body:JSON.stringify({name,email,password})}),login:(email:string,password:string)=>api<{user:ApiUser}>('/auth/login',{method:'POST',body:JSON.stringify({email,password})}),logout:()=>api<void>('/auth/logout',{method:'POST'})};
+
+export type CloudNote={id:string;title:string;body:string;category:string;pinned:boolean;createdAt:string;updatedAt:string};
+export const notesApi={
+ list:()=>api<{items:CloudNote[]}>('/notes'),
+ create:(value:{title:string;body:string;category:string})=>api<{item:CloudNote}>('/notes',{method:'POST',body:JSON.stringify(value)}),
+ update:(id:string,value:Partial<Pick<CloudNote,'title'|'body'|'category'|'pinned'>>)=>api<{item:CloudNote}>(`/notes/${encodeURIComponent(id)}`,{method:'PATCH',body:JSON.stringify(value)}),
+ remove:(id:string)=>api<void>(`/notes/${encodeURIComponent(id)}`,{method:'DELETE'})
+};

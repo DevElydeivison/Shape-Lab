@@ -68,6 +68,22 @@ app.get('/api/v1/weight-logs',requireAuth,async(req:AuthRequest,res,next)=>{
 app.post('/api/v1/weight-logs',requireAuth,async(req:AuthRequest,res,next)=>{
  try{const {weightKg,recordedAt}=z.object({weightKg:z.number().min(20).max(400),recordedAt:z.string().datetime().optional()}).parse(req.body);const item=await db.weightLog.create({data:{userId:req.userId!,weightKg,recordedAt:recordedAt?new Date(recordedAt):new Date()}});res.status(201).json({item})}catch(e){next(e)}
 });
+// Notes are always scoped to the authenticated user.
+const noteInput=z.object({title:z.string().trim().min(1).max(120),body:z.string().max(20000),category:z.string().trim().min(1).max(40)}).strict();
+const noteUpdate=noteInput.partial().extend({pinned:z.boolean().optional()}).strict().refine(v=>Object.keys(v).length>0,'Informe pelo menos um campo');
+const noteId=z.string().cuid();
+app.get('/api/v1/notes',requireAuth,async(req:AuthRequest,res,next)=>{
+ try{const items=await db.note.findMany({where:{userId:req.userId!},orderBy:[{pinned:'desc'},{updatedAt:'desc'}],take:200});res.json({items})}catch(e){next(e)}
+});
+app.post('/api/v1/notes',requireAuth,async(req:AuthRequest,res,next)=>{
+ try{const input=noteInput.parse(req.body);const item=await db.note.create({data:{...input,userId:req.userId!}});res.status(201).json({item})}catch(e){next(e)}
+});
+app.patch('/api/v1/notes/:id',requireAuth,async(req:AuthRequest,res,next)=>{
+ try{const id=noteId.parse(req.params.id);const input=noteUpdate.parse(req.body);const result=await db.note.updateMany({where:{id,userId:req.userId!},data:input});if(!result.count){res.status(404).json({error:'Nota não encontrada'});return;}const item=await db.note.findFirst({where:{id,userId:req.userId!}});res.json({item})}catch(e){next(e)}
+});
+app.delete('/api/v1/notes/:id',requireAuth,async(req:AuthRequest,res,next)=>{
+ try{const id=noteId.parse(req.params.id);const result=await db.note.deleteMany({where:{id,userId:req.userId!}});if(!result.count){res.status(404).json({error:'Nota não encontrada'});return;}res.status(204).send()}catch(e){next(e)}
+});
 app.use((err:unknown,_req:Request,res:Response,_next:NextFunction)=>{
  if(err instanceof ZodError){res.status(400).json({error:'Dados inválidos',issues:err.flatten()});return;}
  console.error(err);res.status(500).json({error:'Erro interno'});

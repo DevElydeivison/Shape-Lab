@@ -8,6 +8,7 @@ model User {
   createdAt DateTime @default(now())
   sessions Session[]
   weights WeightLog[]
+  notes Note[]
 }
 model Session {
   id String @id @default(cuid())
@@ -26,4 +27,17 @@ model WeightLog {
   weightKg Float
   recordedAt DateTime @default(now())
   @@index([userId,recordedAt])
+}
+
+model Note {
+  id String @id @default(cuid())
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title String @db.VarChar(120)
+  body String @db.Text
+  category String @db.VarChar(40)
+  pinned Boolean @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([userId, updatedAt])
 }
