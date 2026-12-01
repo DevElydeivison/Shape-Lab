@@ -84,6 +84,35 @@ app.patch('/api/v1/notes/:id',requireAuth,async(req:AuthRequest,res,next)=>{
 app.delete('/api/v1/notes/:id',requireAuth,async(req:AuthRequest,res,next)=>{
  try{const id=noteId.parse(req.params.id);const result=await db.note.deleteMany({where:{id,userId:req.userId!}});if(!result.count){res.status(404).json({error:'Nota não encontrada'});return;}res.status(204).send()}catch(e){next(e)}
 });
+
+// Sprint 2.3: authenticated daily workout, nutrition and habit tracking.
+const isoDate=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(v=>{const d=new Date(v+'T00:00:00Z');return !Number.isNaN(d.getTime())&&d.toISOString().slice(0,10)===v},'Data inválida');
+const time=z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+const dailyInput=z.object({
+ waterMl:z.number().int().min(0).max(20000),
+ meals:z.array(z.number().int().min(0).max(30)).max(31).refine(a=>new Set(a).size===a.length,'Refeições duplicadas'),
+ workouts:z.record(z.boolean()).refine(o=>Object.keys(o).length<=100,'Muitos exercícios'),
+ loads:z.record(z.string().max(16)).refine(o=>Object.keys(o).length<=100&&Object.values(o).every(v=>v===''||(Number.isFinite(Number(v))&&Number(v)>=0&&Number(v)<=1000)),'Carga inválida'),
+ sleepStart:time,sleepEnd:time,sleepSaved:z.boolean()
+}).strict();
+const preferencesInput=z.object({waterGoal:z.number().int().min(250).max(10000),sleepGoal:z.number().min(1).max(14)}).strict();
+app.get('/api/v1/daily-records',requireAuth,async(req:AuthRequest,res,next)=>{
+ try{const from=isoDate.parse(req.query.from),to=isoDate.parse(req.query.to);if(from>to||Math.abs(Date.parse(to)-Date.parse(from))>92*86400000){res.status(400).json({error:'Intervalo máximo: 92 dias'});return;}
+ const items=await db.dailyRecord.findMany({where:{userId:req.userId!,date:{gte:from,lte:to}},orderBy:{date:'asc'},take:93});res.json({items});}catch(e){next(e)}
+});
+app.get('/api/v1/daily-records/:date',requireAuth,async(req:AuthRequest,res,next)=>{
+ try{const date=isoDate.parse(req.params.date);const item=await db.dailyRecord.findUnique({where:{userId_date:{userId:req.userId!,date}}});res.json({item});}catch(e){next(e)}
+});
+app.put('/api/v1/daily-records/:date',requireAuth,async(req:AuthRequest,res,next)=>{
+ try{const date=isoDate.parse(req.params.date),input=dailyInput.parse(req.body);const item=await db.dailyRecord.upsert({where:{userId_date:{userId:req.userId!,date}},create:{userId:req.userId!,date,...input},update:input});res.json({item});}catch(e){next(e)}
+});
+app.get('/api/v1/preferences',requireAuth,async(req:AuthRequest,res,next)=>{
+ try{const item=await db.userPreferences.findUnique({where:{userId:req.userId!}});res.json({item:item??{waterGoal:2500,sleepGoal:8}});}catch(e){next(e)}
+});
+app.put('/api/v1/preferences',requireAuth,async(req:AuthRequest,res,next)=>{
+ try{const input=preferencesInput.parse(req.body);const item=await db.userPreferences.upsert({where:{userId:req.userId!},create:{userId:req.userId!,...input},update:input});res.json({item});}catch(e){next(e)}
+});
+
 app.use((err:unknown,_req:Request,res:Response,_next:NextFunction)=>{
  if(err instanceof ZodError){res.status(400).json({error:'Dados inválidos',issues:err.flatten()});return;}
  console.error(err);res.status(500).json({error:'Erro interno'});

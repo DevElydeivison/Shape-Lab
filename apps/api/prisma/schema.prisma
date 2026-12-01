@@ -9,6 +9,8 @@ model User {
   sessions Session[]
   weights WeightLog[]
   notes Note[]
+  dailyRecords DailyRecord[]
+  preferences UserPreferences?
 }
 model Session {
   id String @id @default(cuid())
@@ -40,4 +42,28 @@ model Note {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   @@index([userId, updatedAt])
+}
+
+model DailyRecord {
+  id String @id @default(cuid())
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date String @db.VarChar(10)
+  waterMl Int @default(0)
+  meals Int[] @default([])
+  workouts Json @default("{}")
+  loads Json @default("{}")
+  sleepStart String @default("22:00") @db.VarChar(5)
+  sleepEnd String @default("05:30") @db.VarChar(5)
+  sleepSaved Boolean @default(false)
+  updatedAt DateTime @updatedAt
+  @@unique([userId,date])
+  @@index([userId,date])
+}
+model UserPreferences {
+  userId String @id
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  waterGoal Int @default(2500)
+  sleepGoal Float @default(8)
+  updatedAt DateTime @updatedAt
 }

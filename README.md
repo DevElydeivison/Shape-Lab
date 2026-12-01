@@ -65,3 +65,7 @@ Para excluir esses dados permanentemente, faça um backup e trate a limpeza sepa
 Substitua o projeto pelo conteúdo deste ZIP, execute `npm install` e `npm run build`,
 e publique na Vercel com `Output Directory = apps/web/dist` e raiz do repositório.
 A atualização não exige apagar o armazenamento local do navegador.
+
+
+## Sprint 2 — Etapa 3
+Treinos, alimentação e hábitos agora possuem persistência autenticada via PostgreSQL, com modo demonstração preservado. Veja [instruções](docs/sprint-2-etapa-3.md).
