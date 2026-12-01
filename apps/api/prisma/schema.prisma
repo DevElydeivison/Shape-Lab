@@ -11,6 +11,7 @@ model User {
   notes Note[]
   dailyRecords DailyRecord[]
   preferences UserPreferences?
+  photos ProgressPhoto[]
 }
 model Session {
   id String @id @default(cuid())
@@ -65,5 +66,19 @@ model UserPreferences {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
   waterGoal Int @default(2500)
   sleepGoal Float @default(8)
+  startWeight Float @default(50)
+  goalWeight Float @default(70)
   updatedAt DateTime @updatedAt
+}
+
+model ProgressPhoto {
+  id String @id @default(cuid())
+  userId String
+  user User @relation(fields:[userId],references:[id],onDelete:Cascade)
+  date String @db.VarChar(10)
+  weightKg Float
+  note String @db.VarChar(250)
+  imageData String @db.Text
+  createdAt DateTime @default(now())
+  @@index([userId,date])
 }

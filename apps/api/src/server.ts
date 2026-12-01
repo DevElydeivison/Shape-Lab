@@ -13,7 +13,7 @@ const app=express();
 app.disable('x-powered-by');
 app.use(helmet());
 app.use(cors({origin:process.env.WEB_ORIGIN||'http://localhost:5173',credentials:true}));
-app.use(express.json({limit:'32kb'}));
+app.use(express.json({limit:'400kb'}));
 app.use(cookieParser());
 const production=process.env.NODE_ENV==='production';
 const cookieName=production?'__Host-shapelab_session':'shapelab_session';
@@ -95,7 +95,7 @@ const dailyInput=z.object({
  loads:z.record(z.string().max(16)).refine(o=>Object.keys(o).length<=100&&Object.values(o).every(v=>v===''||(Number.isFinite(Number(v))&&Number(v)>=0&&Number(v)<=1000)),'Carga inválida'),
  sleepStart:time,sleepEnd:time,sleepSaved:z.boolean()
 }).strict();
-const preferencesInput=z.object({waterGoal:z.number().int().min(250).max(10000),sleepGoal:z.number().min(1).max(14)}).strict();
+const preferencesInput=z.object({waterGoal:z.number().int().min(250).max(10000),sleepGoal:z.number().min(1).max(14),startWeight:z.number().min(20).max(400),goalWeight:z.number().min(20).max(400)}).strict();
 app.get('/api/v1/daily-records',requireAuth,async(req:AuthRequest,res,next)=>{
  try{const from=isoDate.parse(req.query.from),to=isoDate.parse(req.query.to);if(from>to||Math.abs(Date.parse(to)-Date.parse(from))>92*86400000){res.status(400).json({error:'Intervalo máximo: 92 dias'});return;}
  const items=await db.dailyRecord.findMany({where:{userId:req.userId!,date:{gte:from,lte:to}},orderBy:{date:'asc'},take:93});res.json({items});}catch(e){next(e)}
@@ -107,12 +107,34 @@ app.put('/api/v1/daily-records/:date',requireAuth,async(req:AuthRequest,res,next
  try{const date=isoDate.parse(req.params.date),input=dailyInput.parse(req.body);const item=await db.dailyRecord.upsert({where:{userId_date:{userId:req.userId!,date}},create:{userId:req.userId!,date,...input},update:input});res.json({item});}catch(e){next(e)}
 });
 app.get('/api/v1/preferences',requireAuth,async(req:AuthRequest,res,next)=>{
- try{const item=await db.userPreferences.findUnique({where:{userId:req.userId!}});res.json({item:item??{waterGoal:2500,sleepGoal:8}});}catch(e){next(e)}
+ try{const item=await db.userPreferences.findUnique({where:{userId:req.userId!}});res.json({item:item??{waterGoal:2500,sleepGoal:8,startWeight:50,goalWeight:70}});}catch(e){next(e)}
 });
 app.put('/api/v1/preferences',requireAuth,async(req:AuthRequest,res,next)=>{
  try{const input=preferencesInput.parse(req.body);const item=await db.userPreferences.upsert({where:{userId:req.userId!},create:{userId:req.userId!,...input},update:input});res.json({item});}catch(e){next(e)}
 });
 
+// Sprint 2.4: user-scoped weight history, private photos and dashboard summary.
+app.delete('/api/v1/weight-logs/:id',requireAuth,async(req:AuthRequest,res,next)=>{
+ try{const id=z.string().cuid().parse(req.params.id);const result=await db.weightLog.deleteMany({where:{id,userId:req.userId!}});if(!result.count){res.status(404).json({error:'Registro não encontrado'});return;}res.status(204).send()}catch(e){next(e)}
+});
+const photoInput=z.object({date:isoDate,weightKg:z.number().min(20).max(400),note:z.string().max(250),imageData:z.string().max(260000).regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/)}).strict();
+app.get('/api/v1/photos',requireAuth,async(req:AuthRequest,res,next)=>{
+ try{const items=await db.progressPhoto.findMany({where:{userId:req.userId!},orderBy:{createdAt:'desc'},take:20});res.json({items})}catch(e){next(e)}
+});
+app.post('/api/v1/photos',requireAuth,async(req:AuthRequest,res,next)=>{
+ try{const input=photoInput.parse(req.body);const count=await db.progressPhoto.count({where:{userId:req.userId!}});if(count>=20){res.status(409).json({error:'Limite de 20 fotos. Exclua uma antes de adicionar outra.'});return;}const item=await db.progressPhoto.create({data:{...input,userId:req.userId!}});res.status(201).json({item})}catch(e){next(e)}
+});
+app.delete('/api/v1/photos/:id',requireAuth,async(req:AuthRequest,res,next)=>{
+ try{const id=z.string().cuid().parse(req.params.id);const result=await db.progressPhoto.deleteMany({where:{id,userId:req.userId!}});if(!result.count){res.status(404).json({error:'Foto não encontrada'});return;}res.status(204).send()}catch(e){next(e)}
+});
+app.get('/api/v1/dashboard',requireAuth,async(req:AuthRequest,res,next)=>{
+ try{const date=isoDate.parse(req.query.date);const [record,prefs,weights,photos]=await Promise.all([
+ db.dailyRecord.findUnique({where:{userId_date:{userId:req.userId!,date}}}),
+ db.userPreferences.findUnique({where:{userId:req.userId!}}),
+ db.weightLog.findMany({where:{userId:req.userId!},orderBy:{recordedAt:'desc'},take:30}),
+ db.progressPhoto.count({where:{userId:req.userId!}})
+ ]);res.json({record,preferences:prefs??{waterGoal:2500,sleepGoal:8,startWeight:50,goalWeight:70},weights,photoCount:photos});}catch(e){next(e)}
+});
 app.use((err:unknown,_req:Request,res:Response,_next:NextFunction)=>{
  if(err instanceof ZodError){res.status(400).json({error:'Dados inválidos',issues:err.flatten()});return;}
  console.error(err);res.status(500).json({error:'Erro interno'});

@@ -16,11 +16,23 @@ export const notesApi={
 };
 
 export type CloudDay={waterMl:number;meals:number[];workouts:Record<string,boolean>;loads:Record<string,string>;sleepStart:string;sleepEnd:string;sleepSaved:boolean};
-export type CloudPreferences={waterGoal:number;sleepGoal:number};
+export type CloudPreferences={waterGoal:number;sleepGoal:number;startWeight:number;goalWeight:number};
 export const dailyApi={
  get:(date:string)=>api<{item:(CloudDay&{id:string;date:string})|null}>(`/daily-records/${date}`),
  list:(from:string,to:string)=>api<{items:(CloudDay&{date:string})[]}>(`/daily-records?from=${from}&to=${to}`),
  save:(date:string,value:CloudDay)=>api<{item:CloudDay}>(`/daily-records/${date}`,{method:'PUT',body:JSON.stringify(value)}),
  preferences:()=>api<{item:CloudPreferences}>('/preferences'),
  savePreferences:(value:CloudPreferences)=>api<{item:CloudPreferences}>('/preferences',{method:'PUT',body:JSON.stringify(value)})
+};
+
+export type WeightEntry={id:string;weightKg:number;recordedAt:string};
+export type ProgressPhoto={id:string;date:string;weightKg:number;note:string;imageData:string;createdAt:string};
+export const progressApi={
+ weights:()=>api<{items:WeightEntry[]}>('/weight-logs'),
+ addWeight:(weightKg:number,recordedAt?:string)=>api<{item:WeightEntry}>('/weight-logs',{method:'POST',body:JSON.stringify({weightKg,...(recordedAt?{recordedAt}:{})})}),
+ deleteWeight:(id:string)=>api<void>(`/weight-logs/${encodeURIComponent(id)}`,{method:'DELETE'}),
+ photos:()=>api<{items:ProgressPhoto[]}>('/photos'),
+ addPhoto:(value:{date:string;weightKg:number;note:string;imageData:string})=>api<{item:ProgressPhoto}>('/photos',{method:'POST',body:JSON.stringify(value)}),
+ deletePhoto:(id:string)=>api<void>(`/photos/${encodeURIComponent(id)}`,{method:'DELETE'}),
+ dashboard:(date:string)=>api<{record:(CloudDay&{date:string})|null;preferences:CloudPreferences;weights:WeightEntry[];photoCount:number}>(`/dashboard?date=${encodeURIComponent(date)}`)
 };

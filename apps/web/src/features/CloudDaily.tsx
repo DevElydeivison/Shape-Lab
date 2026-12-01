@@ -7,7 +7,7 @@ const fresh=():CloudDay=>({waterMl:0,meals:[],workouts:{},loads:{},sleepStart:'2
 const dateKey=today();
 type Section='training'|'nutrition'|'habits';
 export function CloudDaily({section,userId}:{section:Section;userId:string}){
- const [record,setRecord]=useState<CloudDay>(fresh);const [prefs,setPrefs]=useState<CloudPreferences>({waterGoal:2500,sleepGoal:8});
+ const [record,setRecord]=useState<CloudDay>(fresh);const [prefs,setPrefs]=useState<CloudPreferences>({waterGoal:2500,sleepGoal:8,startWeight:50,goalWeight:70});
  const [selected,setSelected]=useState(Math.min(4,Math.max(0,(new Date().getDay()+6)%7)));
  const [loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
  const reload=useCallback(async()=>{setLoading(true);setError('');try{const [day,settings]=await Promise.all([dailyApi.get(dateKey),dailyApi.preferences()]);setRecord(day.item?{waterMl:day.item.waterMl,meals:day.item.meals,workouts:day.item.workouts,loads:day.item.loads,sleepStart:day.item.sleepStart,sleepEnd:day.item.sleepEnd,sleepSaved:day.item.sleepSaved}:fresh());setPrefs(settings.item)}catch(e){setError(e instanceof Error?e.message:'Falha ao carregar dados')}finally{setLoading(false)}},[userId]);
