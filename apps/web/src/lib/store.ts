@@ -30,3 +30,10 @@ export function sleepHours(d:Day){if(!d.sleepSaved)return 0;const [h,m]=d.sleepS
 export function downloadBackup(d:Data){const url=URL.createObjectURL(new Blob([JSON.stringify(d,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download=`shapelab-backup-${today()}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 
 export const uid=()=>crypto.randomUUID();
+
+/** Portable export: omits legacy finance/agenda and does not sync to the server. */
+export function downloadFitnessBackup(d:Data){
+ const payload={format:'shapelab-fitness-backup',version:1,exportedAt:new Date().toISOString(),profile:d.profile,settings:d.settings,days:d.days,weights:d.weights,photos:d.photos,notes:d.life.notes};
+ const url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}));
+ const a=document.createElement('a');a.href=url;a.download=`shapelab-fitness-${today()}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}

@@ -69,3 +69,7 @@ A atualização não exige apagar o armazenamento local do navegador.
 
 ## Sprint 2 — Etapa 3
 Treinos, alimentação e hábitos agora possuem persistência autenticada via PostgreSQL, com modo demonstração preservado. Veja [instruções](docs/sprint-2-etapa-3.md).
+
+### Sprint 2 — Etapa 5 (estabilização)
+
+Adicionados proteção de origem em operações autenticadas, configuração segura de produção, endpoint de prontidão do banco, testes unitários de segurança e exportação dos dados fitness do modo demonstração. Consulte [`docs/sprint-2-etapa-5.md`](docs/sprint-2-etapa-5.md). A migração automática de dados e o armazenamento externo de fotos **ainda não foram implementados**.

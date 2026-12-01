@@ -8,11 +8,20 @@ import {PrismaClient} from '@prisma/client';
 import argon2 from 'argon2';
 import {randomBytes,createHash} from 'node:crypto';
 import {z,ZodError} from 'zod';
+import {allowedOrigins,isAllowedMutation,validateProductionConfig} from './security.js';
+const configIssues=validateProductionConfig(process.env);
+if(configIssues.length)throw new Error('Configuração insegura: '+configIssues.join('; '));
 const db=new PrismaClient();
 const app=express();
 app.disable('x-powered-by');
+if(process.env.TRUST_PROXY==='1')app.set('trust proxy',1);
+const webOrigins=allowedOrigins(process.env.WEB_ORIGIN||'http://localhost:5173');
+app.use((req,res,next)=>{
+ if(!isAllowedMutation(req.method,req.get('origin'),req.get('referer'),webOrigins)){res.status(403).json({error:'Origem não permitida'});return;}
+ next();
+});
 app.use(helmet());
-app.use(cors({origin:process.env.WEB_ORIGIN||'http://localhost:5173',credentials:true}));
+app.use(cors({origin:(origin,callback)=>callback(null,!origin||webOrigins.has(origin)),credentials:true}));
 app.use(express.json({limit:'400kb'}));
 app.use(cookieParser());
 const production=process.env.NODE_ENV==='production';
@@ -39,6 +48,7 @@ async function requireAuth(req:AuthRequest,res:Response,next:NextFunction){
  }catch(e){next(e)}
 }
 app.get('/api/v1/health',(_req,res)=>res.json({status:'ok'}));
+app.get('/api/v1/ready',async(_req,res)=>{try{await db.$queryRaw`SELECT 1`;res.json({status:'ready'});}catch{res.status(503).json({status:'unavailable'});}});
 app.post('/api/v1/auth/register',authLimit,async(req,res,next)=>{
  try{
   const data=registration.parse(req.body);
@@ -56,7 +66,7 @@ app.post('/api/v1/auth/login',authLimit,async(req,res,next)=>{
   await startSession(res,user.id);res.json({user:publicUser(user)});
  }catch(e){next(e)}
 });
-app.post('/api/v1/auth/logout',async(req,res,next)=>{
+app.post('/api/v1/auth/logout',authLimit,async(req,res,next)=>{
  try{const token=req.cookies?.[cookieName];if(typeof token==='string')await db.session.deleteMany({where:{tokenHash:hash(token)}});res.clearCookie(cookieName,cookieOptions);res.status(204).send()}catch(e){next(e)}
 });
 app.get('/api/v1/users/me',requireAuth,async(req:AuthRequest,res,next)=>{

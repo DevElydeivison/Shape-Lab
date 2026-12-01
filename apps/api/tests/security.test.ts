@@ -1,0 +1,12 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {allowedOrigins,isAllowedMutation,validateProductionConfig} from '../src/security.js';
+const origins=allowedOrigins('http://localhost:5173,https://shapelab.example');
+test('allows safe reads without Origin',()=>assert.equal(isAllowedMutation('GET',undefined,undefined,origins),true));
+test('accepts trusted POST Origin',()=>assert.equal(isAllowedMutation('POST','https://shapelab.example',undefined,origins),true));
+test('rejects cross-site POST',()=>assert.equal(isAllowedMutation('POST','https://attacker.example',undefined,origins),false));
+test('rejects POST without Origin or Referer',()=>assert.equal(isAllowedMutation('POST',undefined,undefined,origins),false));
+test('accepts trusted Referer fallback',()=>assert.equal(isAllowedMutation('DELETE',undefined,'https://shapelab.example/account',origins),true));
+test('rejects lookalike origin',()=>assert.equal(isAllowedMutation('PUT','https://shapelab.example.attacker.test',undefined,origins),false));
+test('rejects production without secure config',()=>assert.equal(validateProductionConfig({NODE_ENV:'production'}).length,3));
+test('accepts valid production config',()=>assert.deepEqual(validateProductionConfig({NODE_ENV:'production',DATABASE_URL:'postgresql://db/app',WEB_ORIGIN:'https://shapelab.example',TRUST_PROXY:'1'}),[]));
