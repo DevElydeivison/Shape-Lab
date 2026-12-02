@@ -6,14 +6,17 @@ import cookieParser from 'cookie-parser';
 import {rateLimit} from 'express-rate-limit';
 import {PrismaClient} from '@prisma/client';
 import argon2 from 'argon2';
-import {randomBytes,createHash} from 'node:crypto';
+import {randomBytes,createHash,randomUUID} from 'node:crypto';
 import {z,ZodError} from 'zod';
 import {allowedOrigins,isAllowedMutation,validateProductionConfig} from './security.js';
+import {savePrivatePhoto,readPrivatePhoto,deletePrivatePhoto,isPrivatePhoto} from './photoStorage.js';
 const configIssues=validateProductionConfig(process.env);
 if(configIssues.length)throw new Error('Configuração insegura: '+configIssues.join('; '));
 const db=new PrismaClient();
 const app=express();
 app.disable('x-powered-by');
+// Correlation ID: useful for support without logging personal fitness data.
+app.use((req,res,next)=>{const id=randomUUID();res.setHeader('X-Request-ID',id);res.locals.requestId=id;next();});
 if(process.env.TRUST_PROXY==='1')app.set('trust proxy',1);
 const webOrigins=allowedOrigins(process.env.WEB_ORIGIN||'http://localhost:5173');
 app.use((req,res,next)=>{
@@ -22,7 +25,7 @@ app.use((req,res,next)=>{
 });
 app.use(helmet());
 app.use(cors({origin:(origin,callback)=>callback(null,!origin||webOrigins.has(origin)),credentials:true}));
-app.use(express.json({limit:'400kb'}));
+app.use(express.json({limit:'5mb'}));
 app.use(cookieParser());
 const production=process.env.NODE_ENV==='production';
 const cookieName=production?'__Host-shapelab_session':'shapelab_session';
@@ -128,14 +131,29 @@ app.delete('/api/v1/weight-logs/:id',requireAuth,async(req:AuthRequest,res,next)
  try{const id=z.string().cuid().parse(req.params.id);const result=await db.weightLog.deleteMany({where:{id,userId:req.userId!}});if(!result.count){res.status(404).json({error:'Registro não encontrado'});return;}res.status(204).send()}catch(e){next(e)}
 });
 const photoInput=z.object({date:isoDate,weightKg:z.number().min(20).max(400),note:z.string().max(250),imageData:z.string().max(260000).regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/)}).strict();
+// Sprint 3.2: photo metadata stays in PostgreSQL; new JPEG bytes live in a private volume.
+const publicPhoto=(p:{id:string;date:string;weightKg:number;note:string;imageData:string;createdAt:Date})=>({id:p.id,date:p.date,weightKg:p.weightKg,note:p.note,createdAt:p.createdAt,imageUrl:`/api/v1/photos/${p.id}/image`});
 app.get('/api/v1/photos',requireAuth,async(req:AuthRequest,res,next)=>{
- try{const items=await db.progressPhoto.findMany({where:{userId:req.userId!},orderBy:{createdAt:'desc'},take:20});res.json({items})}catch(e){next(e)}
+ try{const items=await db.progressPhoto.findMany({where:{userId:req.userId!},orderBy:{createdAt:'desc'},take:20});res.set('Cache-Control','no-store');res.json({items:items.map(publicPhoto)})}catch(e){next(e)}
+});
+app.get('/api/v1/photos/:id/image',requireAuth,async(req:AuthRequest,res,next)=>{
+ try{const id=z.string().cuid().parse(req.params.id);const photo=await db.progressPhoto.findFirst({where:{id,userId:req.userId!}});if(!photo){res.status(404).json({error:'Foto não encontrada'});return;}
+ const bytes=isPrivatePhoto(photo.imageData)?await readPrivatePhoto(photo.imageData):Buffer.from(photo.imageData.split(',')[1]||'','base64');
+ res.set({'Content-Type':'image/jpeg','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'});res.send(bytes);
+ }catch(e){next(e)}
 });
 app.post('/api/v1/photos',requireAuth,async(req:AuthRequest,res,next)=>{
- try{const input=photoInput.parse(req.body);const count=await db.progressPhoto.count({where:{userId:req.userId!}});if(count>=20){res.status(409).json({error:'Limite de 20 fotos. Exclua uma antes de adicionar outra.'});return;}const item=await db.progressPhoto.create({data:{...input,userId:req.userId!}});res.status(201).json({item})}catch(e){next(e)}
+ let marker:string|undefined;
+ try{const input=photoInput.parse(req.body);const count=await db.progressPhoto.count({where:{userId:req.userId!}});if(count>=20){res.status(409).json({error:'Limite de 20 fotos. Exclua uma antes de adicionar outra.'});return;}
+ marker=await savePrivatePhoto(input.imageData);
+ const item=await db.progressPhoto.create({data:{date:input.date,weightKg:input.weightKg,note:input.note,imageData:marker,userId:req.userId!}});
+ res.status(201).json({item:publicPhoto(item)});
+ }catch(e){if(marker)await deletePrivatePhoto(marker).catch(()=>{});next(e)}
 });
 app.delete('/api/v1/photos/:id',requireAuth,async(req:AuthRequest,res,next)=>{
- try{const id=z.string().cuid().parse(req.params.id);const result=await db.progressPhoto.deleteMany({where:{id,userId:req.userId!}});if(!result.count){res.status(404).json({error:'Foto não encontrada'});return;}res.status(204).send()}catch(e){next(e)}
+ try{const id=z.string().cuid().parse(req.params.id);const photo=await db.progressPhoto.findFirst({where:{id,userId:req.userId!}});if(!photo){res.status(404).json({error:'Foto não encontrada'});return;}
+ await db.progressPhoto.deleteMany({where:{id,userId:req.userId!}});await deletePrivatePhoto(photo.imageData);res.status(204).send();
+ }catch(e){next(e)}
 });
 app.get('/api/v1/dashboard',requireAuth,async(req:AuthRequest,res,next)=>{
  try{const date=isoDate.parse(req.query.date);const [record,prefs,weights,photos]=await Promise.all([
@@ -145,10 +163,50 @@ app.get('/api/v1/dashboard',requireAuth,async(req:AuthRequest,res,next)=>{
  db.progressPhoto.count({where:{userId:req.userId!}})
  ]);res.json({record,preferences:prefs??{waterGoal:2500,sleepGoal:8,startWeight:50,goalWeight:70},weights,photoCount:photos});}catch(e){next(e)}
 });
+
+// Sprint 3.1: explicit, all-or-nothing migration of legacy fitness data.
+// Import is allowed only into an empty account to avoid overwrites and duplicates.
+const importNote=z.object({title:z.string().trim().min(1).max(120),body:z.string().max(20000),category:z.string().trim().min(1).max(40),pinned:z.boolean()}).strict();
+const importWeight=z.object({date:isoDate,value:z.number().min(20).max(400)}).strict();
+const importPhoto=z.object({date:isoDate,weightKg:z.number().min(20).max(400),note:z.string().max(250),imageData:z.string().max(260000).regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/)}).strict();
+const importDay=dailyInput.extend({date:isoDate}).strict();
+const importInput=z.object({
+ version:z.literal(1),
+ preferences:preferencesInput,
+ days:z.array(importDay).max(365),
+ weights:z.array(importWeight).max(100),
+ notes:z.array(importNote).max(200),
+ photos:z.array(importPhoto).max(20)
+}).strict().refine(v=>new Set(v.days.map(d=>d.date)).size===v.days.length,'Dias duplicados');
+app.post('/api/v1/migration/fitness',requireAuth,async(req:AuthRequest,res,next)=>{
+ try{
+  const input=importInput.parse(req.body);
+  const userId=req.userId!;
+  const result=await db.$transaction(async tx=>{
+   // Serialize imports for this user, including concurrent requests.
+   await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId} FOR UPDATE`;
+   const [notes,days,weights,photos,preferences]=await Promise.all([
+    tx.note.count({where:{userId}}),tx.dailyRecord.count({where:{userId}}),
+    tx.weightLog.count({where:{userId}}),tx.progressPhoto.count({where:{userId}}),
+    tx.userPreferences.count({where:{userId}})
+   ]);
+   if(notes||days||weights||photos||preferences)return null;
+   await tx.userPreferences.create({data:{userId,...input.preferences}});
+   if(input.days.length)await tx.dailyRecord.createMany({data:input.days.map(({date,...fields})=>({userId,date,...fields}))});
+   if(input.weights.length)await tx.weightLog.createMany({data:input.weights.map(w=>({userId,weightKg:w.value,recordedAt:new Date(w.date+'T12:00:00.000Z')}))});
+   if(input.notes.length)await tx.note.createMany({data:input.notes.map(n=>({userId,...n}))});
+   if(input.photos.length)await tx.progressPhoto.createMany({data:input.photos.map(p=>({userId,date:p.date,weightKg:p.weightKg,note:p.note,imageData:p.imageData}))});
+   return {days:input.days.length,weights:input.weights.length,notes:input.notes.length,photos:input.photos.length};
+  },{timeout:20000});
+  if(!result){res.status(409).json({error:'Esta conta já possui dados. A importação não substitui nem mescla registros existentes.'});return;}
+  res.status(201).json({imported:result});
+ }catch(e){next(e)}
+});
+
 app.use((err:unknown,_req:Request,res:Response,_next:NextFunction)=>{
  if(err instanceof ZodError){res.status(400).json({error:'Dados inválidos',issues:err.flatten()});return;}
- console.error(err);res.status(500).json({error:'Erro interno'});
+ // Avoid printing request bodies, tokens, photo data, or raw database errors.
+ console.error('Unhandled API error', {requestId:res.locals.requestId, type:err instanceof Error?err.name:'unknown'});
+ res.status(500).json({error:'Erro interno',requestId:res.locals.requestId});
 });
-const port=Number(process.env.PORT||3333);
-app.listen(port,()=>console.log(`ShapeLab API: http://localhost:${port}`));
-process.on('SIGINT',async()=>{await db.$disconnect();process.exit(0)});
+export {app, db};

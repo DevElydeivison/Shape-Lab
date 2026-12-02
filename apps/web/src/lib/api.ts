@@ -26,7 +26,8 @@ export const dailyApi={
 };
 
 export type WeightEntry={id:string;weightKg:number;recordedAt:string};
-export type ProgressPhoto={id:string;date:string;weightKg:number;note:string;imageData:string;createdAt:string};
+export const photoImageUrl=(path:string)=>(import.meta.env.VITE_API_URL||'http://localhost:3333')+path;
+export type ProgressPhoto={id:string;date:string;weightKg:number;note:string;imageUrl:string;createdAt:string};
 export const progressApi={
  weights:()=>api<{items:WeightEntry[]}>('/weight-logs'),
  addWeight:(weightKg:number,recordedAt?:string)=>api<{item:WeightEntry}>('/weight-logs',{method:'POST',body:JSON.stringify({weightKg,...(recordedAt?{recordedAt}:{})})}),
@@ -36,3 +37,6 @@ export const progressApi={
  deletePhoto:(id:string)=>api<void>(`/photos/${encodeURIComponent(id)}`,{method:'DELETE'}),
  dashboard:(date:string)=>api<{record:(CloudDay&{date:string})|null;preferences:CloudPreferences;weights:WeightEntry[];photoCount:number}>(`/dashboard?date=${encodeURIComponent(date)}`)
 };
+
+export type FitnessImport={version:1;preferences:CloudPreferences;days:(CloudDay&{date:string})[];weights:{date:string;value:number}[];notes:{title:string;body:string;category:string;pinned:boolean}[];photos:{date:string;weightKg:number;note:string;imageData:string}[]};
+export const migrationApi={import:(payload:FitnessImport)=>api<{imported:{days:number;weights:number;notes:number;photos:number}}>('/migration/fitness',{method:'POST',body:JSON.stringify(payload)})};

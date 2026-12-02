@@ -1,0 +1,27 @@
+name: ShapeLab CI
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install
+        run: npm install --no-audit --no-fund
+      - name: Generate Prisma client
+        run: npm run db:generate
+      - name: API tests (without database)
+        run: npm run test:api
+      - name: API typecheck
+        run: npm run typecheck:api
+      - name: Web typecheck
+        run: npm run typecheck
+      - name: Production builds
+        run: npm run build && npm run build:api

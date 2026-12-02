@@ -16,7 +16,8 @@
     "build:api": "npm run build -w @shapelab/api",
     "db:generate": "npm run db:generate -w @shapelab/api",
     "db:migrate": "npm run db:migrate -w @shapelab/api",
-    "test:api": "npm run test -w @shapelab/api"
+    "test:api": "npm run test -w @shapelab/api",
+    "test:integration": "npm run test:integration -w @shapelab/api"
   },
   "engines": {
     "node": ">=20"
