@@ -78,3 +78,7 @@ Adicionados proteção de origem em operações autenticadas, configuração seg
 ## Sprint 3.4 — Estabilização
 
 Esta versão inclui IDs de correlação de erros, encerramento controlado do backend, testes de configuração e pipeline de CI. Consulte [`docs/sprint-3-etapa-4.md`](docs/sprint-3-etapa-4.md). O projeto ainda exige validação integrada e homologação antes de produção.
+
+## Sprint 4 — Análises fitness
+
+No modo autenticado, a aba **Análises** oferece biblioteca de exercícios, evolução de cargas registradas, simulação de metas nutricionais e indicadores de 7, 30 ou 90 dias. Consulte [docs/sprint-4.md](docs/sprint-4.md) para limitações e testes necessários.
